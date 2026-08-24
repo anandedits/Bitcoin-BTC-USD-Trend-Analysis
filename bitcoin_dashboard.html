@@ -1,0 +1,927 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bitcoin (BTC-USD) — Interactive Analytics Dashboard</title>
+<style>
+/* ------------------------------------------------------------------ *
+ * Design tokens — validated reference palette (light + selected dark) *
+ * ------------------------------------------------------------------ */
+:root{
+  color-scheme: light;
+  --page:#f9f9f7; --surface-1:#fcfcfb;
+  --text-primary:#0b0b0b; --text-secondary:#52514e; --muted:#898781;
+  --grid:#e1e0d9; --baseline:#c3c2b7; --border:rgba(11,11,11,.10);
+  --series-1:#2a78d6;  /* blue   */
+  --series-2:#eb6834;  /* orange */
+  --series-3:#1baf7a;  /* aqua   */
+  --series-4:#eda100;  /* yellow */
+  --series-8:#e34948;  /* red    */
+  --pos:#2a78d6;       /* diverging + (blue) */
+  --neg:#e34948;       /* diverging - (red)  */
+  --mid:#f0efec;       /* diverging neutral  */
+  --up:#006300;        /* delta up = good    */
+  --down:#c0392b;
+  --shadow:0 1px 2px rgba(11,11,11,.05),0 4px 16px rgba(11,11,11,.04);
+}
+@media (prefers-color-scheme: dark){
+  :root:where(:not([data-theme="light"])){
+    color-scheme: dark;
+    --page:#0d0d0d; --surface-1:#1a1a19;
+    --text-primary:#ffffff; --text-secondary:#c3c2b7; --muted:#898781;
+    --grid:#2c2c2a; --baseline:#383835; --border:rgba(255,255,255,.10);
+    --series-1:#3987e5; --series-2:#d95926; --series-3:#199e70; --series-4:#c98500;
+    --series-8:#e66767; --pos:#3987e5; --neg:#e66767; --mid:#383835;
+    --up:#0ca30c; --down:#e66767;
+    --shadow:0 1px 2px rgba(0,0,0,.4),0 4px 16px rgba(0,0,0,.35);
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme: dark;
+  --page:#0d0d0d; --surface-1:#1a1a19;
+  --text-primary:#ffffff; --text-secondary:#c3c2b7; --muted:#898781;
+  --grid:#2c2c2a; --baseline:#383835; --border:rgba(255,255,255,.10);
+  --series-1:#3987e5; --series-2:#d95926; --series-3:#199e70; --series-4:#c98500;
+  --series-8:#e66767; --pos:#3987e5; --neg:#e66767; --mid:#383835;
+  --up:#0ca30c; --down:#e66767;
+  --shadow:0 1px 2px rgba(0,0,0,.4),0 4px 16px rgba(0,0,0,.35);
+}
+
+*{box-sizing:border-box}
+html,body{margin:0}
+body{
+  background:var(--page); color:var(--text-primary);
+  font-family:system-ui,-apple-system,"Segoe UI",sans-serif;
+  font-size:14px; line-height:1.45; -webkit-font-smoothing:antialiased;
+}
+.app{max-width:1200px; margin:0 auto; padding:20px 20px 64px}
+
+/* Header ------------------------------------------------------------ */
+header.top{display:flex; flex-wrap:wrap; align-items:flex-end; gap:20px 32px; padding:8px 0 18px}
+.brand{display:flex; align-items:center; gap:12px}
+.logo{width:38px;height:38px;border-radius:50%;background:var(--series-4);
+  display:grid;place-items:center;color:#1a1a19;font-weight:800;font-size:22px;flex:none}
+h1{font-size:19px; margin:0; font-weight:650; letter-spacing:-.01em}
+.sub{color:var(--text-secondary); font-size:12.5px; margin-top:1px}
+.hero{margin-left:auto; text-align:right}
+.hero .label{color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.06em}
+.hero .val{font-size:34px; font-weight:680; letter-spacing:-.02em; line-height:1.05}
+.hero .delta{font-size:13px; font-weight:600; margin-top:2px}
+.up{color:var(--up)} .down{color:var(--down)}
+
+/* Controls ---------------------------------------------------------- */
+.controls{display:flex; flex-wrap:wrap; gap:10px 14px; align-items:center;
+  padding:12px 14px; background:var(--surface-1); border:1px solid var(--border);
+  border-radius:12px; box-shadow:var(--shadow); position:sticky; top:8px; z-index:20;
+  backdrop-filter:saturate(1.1)}
+.ctl-group{display:flex; align-items:center; gap:8px}
+.ctl-label{color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.05em; font-weight:600}
+.seg{display:flex; background:var(--page); border:1px solid var(--border); border-radius:9px; padding:2px; gap:1px}
+.seg button{border:0; background:transparent; color:var(--text-secondary); font:inherit;
+  font-size:12.5px; padding:4px 9px; border-radius:7px; cursor:pointer; font-variant-numeric:tabular-nums}
+.seg button:hover{color:var(--text-primary); background:var(--border)}
+.seg button[aria-pressed="true"]{background:var(--surface-1); color:var(--text-primary);
+  font-weight:600; box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.chip{display:inline-flex; align-items:center; gap:6px; border:1px solid var(--border);
+  background:var(--page); color:var(--text-secondary); border-radius:999px; padding:4px 10px;
+  font-size:12px; cursor:pointer; user-select:none}
+.chip:hover{color:var(--text-primary)}
+.chip[aria-pressed="true"]{color:var(--text-primary); border-color:transparent}
+.chip .sw{width:10px;height:10px;border-radius:3px;flex:none;opacity:.35}
+.chip[aria-pressed="true"] .sw{opacity:1}
+.chip.line .sw{height:3px;border-radius:2px;width:14px}
+.spacer{margin-left:auto}
+.tglbtn{border:1px solid var(--border); background:var(--page); color:var(--text-secondary);
+  border-radius:9px; padding:6px 10px; font:inherit; font-size:12.5px; cursor:pointer; display:flex; gap:6px; align-items:center}
+.tglbtn:hover{color:var(--text-primary)}
+
+/* Tabs -------------------------------------------------------------- */
+nav.tabs{display:flex; gap:4px; margin:18px 0 14px; border-bottom:1px solid var(--border); flex-wrap:wrap}
+nav.tabs button{border:0; background:transparent; color:var(--text-secondary); font:inherit;
+  font-size:14px; font-weight:550; padding:9px 14px; cursor:pointer; border-bottom:2px solid transparent; margin-bottom:-1px}
+nav.tabs button:hover{color:var(--text-primary)}
+nav.tabs button[aria-selected="true"]{color:var(--text-primary); border-bottom-color:var(--series-1)}
+
+/* KPI tiles --------------------------------------------------------- */
+.kpis{display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; margin-bottom:16px}
+.tile{background:var(--surface-1); border:1px solid var(--border); border-radius:12px; padding:13px 15px; box-shadow:var(--shadow)}
+.tile .label{color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.05em; display:flex; justify-content:space-between}
+.tile .value{font-size:23px; font-weight:640; letter-spacing:-.01em; margin-top:5px}
+.tile .note{color:var(--text-secondary); font-size:11.5px; margin-top:3px}
+
+/* Cards ------------------------------------------------------------- */
+.grid{display:grid; gap:16px}
+.grid.two{grid-template-columns:1fr 1fr}
+@media (max-width:820px){ .grid.two{grid-template-columns:1fr} .hero{margin-left:0;text-align:left} }
+.card{background:var(--surface-1); border:1px solid var(--border); border-radius:14px;
+  padding:16px 18px 10px; box-shadow:var(--shadow)}
+.card h2{font-size:14.5px; margin:0; font-weight:620}
+.card .csub{color:var(--text-secondary); font-size:12px; margin:2px 0 4px}
+.card-head{display:flex; justify-content:space-between; align-items:baseline; gap:12px; margin-bottom:6px}
+.legend{display:flex; flex-wrap:wrap; gap:12px; margin:2px 0 4px}
+.legend .item{display:flex; align-items:center; gap:6px; color:var(--text-secondary); font-size:12px}
+.legend .key{width:14px;height:3px;border-radius:2px;flex:none}
+.legend .key.sq{height:11px;width:11px;border-radius:3px}
+.chart-wrap{position:relative; width:100%}
+svg.chart{display:block; width:100%; overflow:visible}
+svg.chart text{fill:var(--muted); font-size:11px}
+.tt{position:absolute; pointer-events:none; z-index:10; background:var(--surface-1);
+  border:1px solid var(--border); border-radius:9px; box-shadow:var(--shadow); padding:8px 10px;
+  font-size:12px; min-width:130px; opacity:0; transition:opacity .08s; transform:translate(-50%,0)}
+.tt .tt-title{color:var(--muted); font-size:11px; margin-bottom:5px; font-variant-numeric:tabular-nums}
+.tt .tt-row{display:flex; align-items:center; gap:8px; justify-content:space-between; margin:2px 0}
+.tt .tt-row .l{display:flex;align-items:center;gap:6px; color:var(--text-secondary)}
+.tt .tt-row .k{width:12px;height:3px;border-radius:2px;flex:none}
+.tt .tt-row .k.sq{height:10px;width:10px;border-radius:2px}
+.tt .tt-row .v{font-weight:640; color:var(--text-primary); font-variant-numeric:tabular-nums}
+
+/* Data table -------------------------------------------------------- */
+.tablewrap{max-height:560px; overflow:auto; border:1px solid var(--border); border-radius:10px}
+table{border-collapse:collapse; width:100%; font-size:12.5px; font-variant-numeric:tabular-nums}
+th,td{padding:6px 10px; text-align:right; white-space:nowrap; border-bottom:1px solid var(--border)}
+th{position:sticky; top:0; background:var(--surface-1); color:var(--muted); font-weight:600;
+  text-transform:uppercase; font-size:10.5px; letter-spacing:.04em; z-index:1}
+td:first-child,th:first-child{text-align:left}
+tbody tr:hover{background:var(--page)}
+.tblbar{display:flex; gap:10px; align-items:center; margin-bottom:10px; flex-wrap:wrap}
+
+.callout{background:var(--page); border:1px solid var(--border); border-left:3px solid var(--series-1);
+  border-radius:8px; padding:10px 13px; font-size:12.5px; color:var(--text-secondary); margin-top:10px}
+.callout b{color:var(--text-primary)}
+footer{color:var(--muted); font-size:11.5px; margin-top:26px; line-height:1.6}
+footer a{color:var(--text-secondary)}
+.hidden{display:none !important}
+.btn{border:1px solid var(--border); background:var(--page); color:var(--text-secondary);
+  border-radius:8px; padding:6px 11px; font:inherit; font-size:12.5px; cursor:pointer}
+.btn:hover{color:var(--text-primary)}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div class="brand">
+      <div class="logo">₿</div>
+      <div>
+        <h1>Bitcoin · BTC-USD Analytics</h1>
+        <div class="sub" id="daterange">—</div>
+      </div>
+    </div>
+    <div class="hero">
+      <div class="label">Latest close</div>
+      <div class="val" id="hero-price">—</div>
+      <div class="delta" id="hero-delta">—</div>
+    </div>
+  </header>
+
+  <div class="controls">
+    <div class="ctl-group">
+      <span class="ctl-label">Range</span>
+      <div class="seg" id="range-seg" role="group" aria-label="Date range"></div>
+    </div>
+    <div class="ctl-group" id="price-only-scale">
+      <span class="ctl-label">Scale</span>
+      <div class="seg" id="scale-seg" role="group" aria-label="Price scale">
+        <button data-scale="log" aria-pressed="true">Log</button>
+        <button data-scale="lin" aria-pressed="false">Linear</button>
+      </div>
+    </div>
+    <div class="spacer"></div>
+    <button class="tglbtn" id="theme-btn" aria-label="Toggle color theme">
+      <span id="theme-ico">🌙</span><span id="theme-txt">Dark</span>
+    </button>
+  </div>
+
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-tab="overview"   aria-selected="true">Overview</button>
+    <button role="tab" data-tab="returns"    aria-selected="false">Returns &amp; Risk</button>
+    <button role="tab" data-tab="momentum"   aria-selected="false">Volatility &amp; Momentum</button>
+    <button role="tab" data-tab="data"        aria-selected="false">Data</button>
+  </nav>
+
+  <section class="kpis" id="kpis"></section>
+
+  <!-- OVERVIEW ---------------------------------------------------- -->
+  <div class="tabpanel" data-panel="overview">
+    <div class="grid">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>Price &amp; moving averages</h2>
+            <div class="csub" id="price-sub">Daily close with technical overlays · volume below</div>
+          </div>
+        </div>
+        <div class="controls" style="position:static; box-shadow:none; border:0; padding:0 0 8px; background:transparent">
+          <div class="ctl-group" id="overlay-chips" style="flex-wrap:wrap"></div>
+        </div>
+        <div class="legend" id="price-legend"></div>
+        <div class="chart-wrap"><svg class="chart" id="c-price"></svg><div class="tt" id="tt-price"></div></div>
+        <div class="chart-wrap"><svg class="chart" id="c-volume"></svg><div class="tt" id="tt-volume"></div></div>
+      </div>
+      <div class="grid two">
+        <div class="card">
+          <div class="card-head"><div><h2>Drawdown from all-time high</h2>
+            <div class="csub">How far below the running peak — the depth of every crash</div></div></div>
+          <div class="chart-wrap"><svg class="chart" id="c-dd"></svg><div class="tt" id="tt-dd"></div></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><div><h2>Growth of $1 invested</h2>
+            <div class="csub">Buy &amp; hold, log scale</div></div></div>
+          <div class="chart-wrap"><svg class="chart" id="c-cum"></svg><div class="tt" id="tt-cum"></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- RETURNS ----------------------------------------------------- -->
+  <div class="tabpanel hidden" data-panel="returns">
+    <div class="grid">
+      <div class="grid two">
+        <div class="card">
+          <div class="card-head"><div><h2>Return by calendar year</h2>
+            <div class="csub">Within the selected range · blue = gain, red = loss</div></div></div>
+          <div class="chart-wrap"><svg class="chart" id="c-annual"></svg><div class="tt" id="tt-annual"></div></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><div><h2>Daily-return distribution</h2>
+            <div class="csub">Histogram vs a fitted normal — the gap is the fat tails</div></div></div>
+          <div class="legend" id="hist-legend"></div>
+          <div class="chart-wrap"><svg class="chart" id="c-hist"></svg><div class="tt" id="tt-hist"></div></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><div><h2>Monthly-return seasonality</h2>
+          <div class="csub">Month-over-month % return · blue = gain, red = loss, grey ≈ flat</div></div>
+          <div id="heat-scale"></div>
+        </div>
+        <div class="chart-wrap"><svg class="chart" id="c-heat"></svg><div class="tt" id="tt-heat"></div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MOMENTUM ---------------------------------------------------- -->
+  <div class="tabpanel hidden" data-panel="momentum">
+    <div class="grid">
+      <div class="card">
+        <div class="card-head"><div><h2>Rolling volatility (30-day, annualised)</h2>
+          <div class="csub">Standard deviation of log returns × √365</div></div></div>
+        <div class="chart-wrap"><svg class="chart" id="c-vol"></svg><div class="tt" id="tt-vol"></div></div>
+      </div>
+      <div class="grid two">
+        <div class="card">
+          <div class="card-head"><div><h2>RSI (14)</h2>
+            <div class="csub">&gt;70 overbought · &lt;30 oversold (Wilder)</div></div></div>
+          <div class="chart-wrap"><svg class="chart" id="c-rsi"></svg><div class="tt" id="tt-rsi"></div></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><div><h2>MACD (12, 26, 9)</h2>
+            <div class="csub">MACD vs signal line, with histogram</div></div></div>
+          <div class="legend" id="macd-legend"></div>
+          <div class="chart-wrap"><svg class="chart" id="c-macd"></svg><div class="tt" id="tt-macd"></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- DATA -------------------------------------------------------- -->
+  <div class="tabpanel hidden" data-panel="data">
+    <div class="card">
+      <div class="card-head"><div><h2>Underlying data (selected range)</h2>
+        <div class="csub" id="data-sub">Accessible table view — every charted value is reachable here</div></div></div>
+      <div class="tblbar">
+        <button class="btn" id="dl-csv">Download CSV (full history)</button>
+        <span class="csub" id="tbl-count"></span>
+      </div>
+      <div class="tablewrap"><table id="data-table"><thead></thead><tbody></tbody></table></div>
+    </div>
+  </div>
+
+  <footer id="footer"></footer>
+</div>
+
+<script src="data.js"></script>
+<script>
+"use strict";
+(function(){
+const D = window.BTC_DATA;
+if(!D){ document.body.innerHTML = '<p style="padding:40px">Could not load <code>data.js</code>. Run <code>python analyze.py</code> first, then open this file from the same folder.</p>'; return; }
+
+const SVGNS = "http://www.w3.org/2000/svg";
+const $ = (s,r=document)=>r.querySelector(s);
+const $$ = (s,r=document)=>[...r.querySelectorAll(s)];
+function sv(tag, attrs){ const e=document.createElementNS(SVGNS,tag); if(attrs) for(const k in attrs) e.setAttribute(k,attrs[k]); return e; }
+function cvar(name){ return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+
+/* ---- number / date formatting ---- */
+const fmtInt = n => n==null?"–":Math.round(n).toLocaleString("en-US");
+function fmtUSD(x){ if(x==null) return "–"; if(Math.abs(x)>=1000) return "$"+Math.round(x).toLocaleString("en-US"); return "$"+x.toFixed(2); }
+function fmtCompact(x){ if(x==null) return "–"; const a=Math.abs(x);
+  if(a>=1e12) return (x/1e12).toFixed(2)+"T"; if(a>=1e9) return (x/1e9).toFixed(2)+"B";
+  if(a>=1e6) return (x/1e6).toFixed(2)+"M"; if(a>=1e3) return (x/1e3).toFixed(1)+"K"; return Math.round(x).toString(); }
+function fmtUSDc(x){ return x==null?"–":"$"+fmtCompact(x); }
+const pct = (x,dp=1)=> x==null?"–":x.toFixed(dp)+"%";
+const spct = (x,dp=1)=> x==null?"–":(x>=0?"+":"")+x.toFixed(dp)+"%";
+const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+function parseD(s){ const p=s.split("-"); return new Date(+p[0],+p[1]-1,+p[2]); }
+function fmtDate(s){ const d=parseD(s); return d.getDate()+" "+MONTHS[d.getMonth()]+" "+d.getFullYear(); }
+function fmtDateShort(s){ const d=parseD(s); return MONTHS[d.getMonth()]+" "+String(d.getFullYear()).slice(2); }
+
+/* ---- ticks ---- */
+function niceTicks(min,max,count){
+  if(min===max){ return [min]; }
+  const range=max-min, raw=range/count, mag=Math.pow(10,Math.floor(Math.log10(raw))), norm=raw/mag;
+  const step=mag*(norm<1.5?1:norm<3?2:norm<7?5:10);
+  const start=Math.ceil(min/step)*step, out=[];
+  for(let v=start; v<=max+step*1e-6; v+=step) out.push(Math.round(v/step)*step);
+  return out;
+}
+function logTicks(min,max){
+  const out=[], lo=Math.floor(Math.log10(min)), hi=Math.ceil(Math.log10(max));
+  for(let e=lo;e<=hi;e++) for(const m of [1,2,5]){ const v=m*Math.pow(10,e); if(v>=min*0.9 && v<=max*1.1) out.push(v); }
+  return out;
+}
+
+/* ================================================================= *
+ * State                                                              *
+ * ================================================================= */
+const N = D.dates.length;
+const state = {
+  i0: 0, i1: N-1,
+  scale: "log",
+  overlays: { sma7:false, sma30:true, sma50:false, sma200:true, bb:false, trend:true },
+  tab: "overview",
+};
+const PRESETS = [
+  ["All", null],["10Y",3650],["5Y",1825],["2Y",730],["1Y",365],["6M",182],["3M",91],["YTD","ytd"]
+];
+
+function applyPreset(days){
+  if(days===null){ state.i0=0; }
+  else if(days==="ytd"){
+    const last=parseD(D.dates[N-1]); const jan1=new Date(last.getFullYear(),0,1);
+    let idx=N-1; while(idx>0 && parseD(D.dates[idx])>=jan1) idx--; state.i0=idx;
+  } else { state.i0=Math.max(0, N-1-days); }
+  state.i1=N-1;
+  renderAll();
+}
+
+/* slice helpers */
+const sliceOf = key => D[key].slice(state.i0, state.i1+1);
+function windowDates(){ return D.dates.slice(state.i0, state.i1+1); }
+
+/* ================================================================= *
+ * Statistics recomputed for the selected window                      *
+ * ================================================================= */
+function windowStats(){
+  const close=sliceOf("close"), dates=windowDates(), n=close.length;
+  const first=close[0], last=close[n-1];
+  // daily simple + log returns within window
+  let logs=[], rets=[], pos=0, best={r:-1e9}, worst={r:1e9};
+  for(let k=1;k<n;k++){ const r=(close[k]/close[k-1]-1)*100; rets.push(r);
+    logs.push(Math.log(close[k]/close[k-1])); if(r>0)pos++;
+    if(r>best.r) best={r, d:dates[k]}; if(r<worst.r) worst={r, d:dates[k]}; }
+  const mean=logs.reduce((a,b)=>a+b,0)/logs.length;
+  const varr=logs.reduce((a,b)=>a+(b-mean)*(b-mean),0)/(logs.length-1);
+  const sd=Math.sqrt(varr);
+  const annVol=sd*Math.sqrt(365)*100;
+  const annMean=mean*365*100;
+  const sharpe=annVol? annMean/annVol : NaN;
+  // drawdown within window
+  let peak=close[0], maxdd=0, maxddDate=dates[0];
+  for(let k=0;k<n;k++){ if(close[k]>peak)peak=close[k]; const dd=(close[k]/peak-1)*100; if(dd<maxdd){maxdd=dd;maxddDate=dates[k];} }
+  const curDD=(last/peak-1)*100;
+  const days=(parseD(dates[n-1])-parseD(dates[0]))/86400000;
+  const yrs=days/365.25;
+  const totRet=(last/first-1)*100;
+  const cagr=yrs>0?(Math.pow(last/first,1/yrs)-1)*100:NaN;
+  return {first,last,n,totRet,cagr,yrs,annVol,sharpe,maxdd,maxddDate,curDD,
+    pctPos:pos/rets.length*100, best, worst, startDate:dates[0], endDate:dates[n-1]};
+}
+
+/* ================================================================= *
+ * KPI tiles + hero                                                   *
+ * ================================================================= */
+function renderHero(){
+  const last=D.close[N-1], prev=D.close[N-2], ret=D.ret[N-1];
+  $("#hero-price").textContent=fmtUSD(last);
+  const dcls=ret>=0?"delta up":"delta down";
+  $("#hero-delta").className=dcls;
+  $("#hero-delta").textContent=(ret>=0?"▲ ":"▼ ")+spct(ret,2)+" · 1 day";
+  $("#daterange").textContent=`${fmtDate(D.dates[0])} → ${fmtDate(D.dates[N-1])} · ${N.toLocaleString()} daily observations`;
+}
+function tile(label,value,note,cls){
+  return `<div class="tile"><div class="label">${label}</div>
+    <div class="value ${cls||''}">${value}</div><div class="note">${note||''}</div></div>`;
+}
+function renderKPIs(){
+  const s=windowStats();
+  const spanLbl = s.yrs>=1 ? "CAGR" : "Period return";
+  const spanVal = s.yrs>=1 ? spct(s.cagr,1) : spct(s.totRet,1);
+  const html=[
+    tile("Return over range", spct(s.totRet,0), `${fmtUSD(s.first)} → ${fmtUSD(s.last)}`, s.totRet>=0?"up":"down"),
+    tile(spanLbl, spanVal, `${s.yrs.toFixed(1)} yr window`, (s.yrs>=1?s.cagr:s.totRet)>=0?"up":"down"),
+    tile("Annualised volatility", pct(s.annVol,0), "log-return σ × √365"),
+    tile("Sharpe (rf=0)", isFinite(s.sharpe)?s.sharpe.toFixed(2):"–", "return per unit risk"),
+    tile("Max drawdown", pct(s.maxdd,0), "trough "+fmtDateShort(s.maxddDate), "down"),
+    tile("Best / worst day", spct(s.best.r,1)+" / "+spct(s.worst.r,1), "single-day moves"),
+    tile("Positive days", pct(s.pctPos,1), "share of up-days"),
+    tile("Current drawdown", pct(s.curDD,0), s.curDD<-1? "below range peak":"at range peak", "down"),
+  ].join("");
+  $("#kpis").innerHTML=html;
+}
+
+/* ================================================================= *
+ * Tooltip helper                                                     *
+ * ================================================================= */
+function makeTip(ttEl){
+  return {
+    show(x, y, title, rows, wrapW){
+      let h='<div class="tt-title">'+title+'</div>';
+      ttEl.innerHTML=h;
+      for(const r of rows){
+        const row=document.createElement("div"); row.className="tt-row";
+        const l=document.createElement("span"); l.className="l";
+        if(r.color){ const k=document.createElement("span"); k.className="k"+(r.sq?" sq":""); k.style.background=r.color; l.appendChild(k); }
+        const ln=document.createElement("span"); ln.textContent=r.label; l.appendChild(ln);
+        const v=document.createElement("span"); v.className="v"; v.textContent=r.value;
+        row.appendChild(l); row.appendChild(v); ttEl.appendChild(row);
+      }
+      ttEl.style.opacity="1";
+      const tw=ttEl.offsetWidth;
+      let left=x; const half=tw/2;
+      if(left-half<2) left=half+2; if(left+half>wrapW-2) left=wrapW-half-2;
+      ttEl.style.left=left+"px"; ttEl.style.top=(y)+"px";
+    },
+    hide(){ ttEl.style.opacity="0"; }
+  };
+}
+
+/* ================================================================= *
+ * Generic time-series chart                                          *
+ *  spec: { layers:[{type,values,color,width,fill,name,key}],          *
+ *          height, scale('log'|'lin'), yFmt, includeZero, yDomain,    *
+ *          guides:[{y,label,color}], markers:[{i,label}],             *
+ *          tipRows(i)->[{color,label,value,sq}], baseline }           *
+ * ================================================================= */
+function renderTime(svgId, ttId, spec){
+  const svg=$(svgId); const wrap=svg.parentElement; const tt=$(ttId);
+  const W=wrap.clientWidth || 600; const H=spec.height||300;
+  const m=spec.margin||{t:12,r:16,b:22,l:56};
+  svg.setAttribute("width",W); svg.setAttribute("height",H); svg.setAttribute("viewBox",`0 0 ${W} ${H}`);
+  while(svg.firstChild) svg.removeChild(svg.firstChild);
+  const dates=windowDates(); const n=dates.length;
+  const plotW=W-m.l-m.r, plotH=H-m.t-m.b;
+  const x=i=> n<=1? m.l+plotW/2 : m.l + (i/(n-1))*plotW;
+
+  // y-domain
+  let lo=Infinity, hi=-Infinity;
+  for(const L of spec.layers){ if(L.hidden) continue;
+    const arr=L.type==="band"? L.upper.concat(L.lower): L.values;
+    for(const v of arr){ if(v==null) continue; if(v<lo)lo=v; if(v>hi)hi=v; } }
+  if(!isFinite(lo)){ lo=0; hi=1; }
+  if(spec.yDomain){ lo=spec.yDomain[0]??lo; hi=spec.yDomain[1]??hi; }
+  const isLog=spec.scale==="log";
+  if(isLog){ lo=Math.max(lo,1e-6); }
+  else { if(spec.includeZero){ lo=Math.min(lo,0); hi=Math.max(hi,0);} const pad=(hi-lo)*0.06||1; lo-=pad; hi+=pad; }
+  const ly=v=>Math.log10(v);
+  const y = isLog
+    ? v=> m.t + (1-(ly(v)-ly(lo))/(ly(hi)-ly(lo)))*plotH
+    : v=> m.t + (1-(v-lo)/(hi-lo))*plotH;
+
+  // gridlines + y ticks
+  const ticks = isLog? logTicks(lo,hi) : niceTicks(lo,hi,5);
+  for(const tk of ticks){ const yy=y(tk);
+    if(yy<m.t-1||yy>m.t+plotH+1) continue;
+    svg.appendChild(sv("line",{x1:m.l,x2:m.l+plotW,y1:yy,y2:yy,stroke:cvar("--grid"),"stroke-width":1}));
+    const t=sv("text",{x:m.l-8,y:yy+3,"text-anchor":"end"}); t.textContent=spec.yFmt(tk); t.style.fontVariantNumeric="tabular-nums"; svg.appendChild(t);
+  }
+  // baseline (e.g. zero)
+  if(spec.baseline!=null){ const yb=y(spec.baseline);
+    svg.appendChild(sv("line",{x1:m.l,x2:m.l+plotW,y1:yb,y2:yb,stroke:cvar("--baseline"),"stroke-width":1})); }
+
+  // x ticks
+  const spanDays=(parseD(dates[n-1])-parseD(dates[0]))/86400000;
+  const nx=Math.min(7,Math.max(2,Math.floor(plotW/110)));
+  const seen=new Set();
+  for(let k=0;k<nx;k++){ const i=Math.round(k/(nx-1)*(n-1)); const lbl= spanDays>900? String(parseD(dates[i]).getFullYear()) : fmtDateShort(dates[i]);
+    if(seen.has(lbl)&&spanDays>900) continue; seen.add(lbl);
+    const t=sv("text",{x:x(i),y:H-6,"text-anchor":"middle"}); t.textContent=lbl; svg.appendChild(t); }
+
+  // event markers (vertical)
+  if(spec.markers) for(const mk of spec.markers){ if(mk.i<0||mk.i>=n) continue; const xx=x(mk.i);
+    svg.appendChild(sv("line",{x1:xx,x2:xx,y1:m.t,y2:m.t+plotH,stroke:cvar("--muted"),"stroke-width":1,"stroke-dasharray":"1 3",opacity:.7}));
+    const t=sv("text",{x:xx,y:m.t+9,"text-anchor":"middle"}); t.textContent=mk.label; t.style.fill=cvar("--muted"); t.style.fontSize="10px"; svg.appendChild(t);
+  }
+  // guides (horizontal reference, e.g. RSI 30/70)
+  if(spec.guides) for(const g of spec.guides){ const yy=y(g.y);
+    svg.appendChild(sv("line",{x1:m.l,x2:m.l+plotW,y1:yy,y2:yy,stroke:g.color||cvar("--baseline"),"stroke-width":1,"stroke-dasharray":"3 3",opacity:.8}));
+    if(g.label){ const t=sv("text",{x:m.l+plotW-2,y:yy-3,"text-anchor":"end"}); t.textContent=g.label; svg.appendChild(t);} }
+
+  // path builder handling nulls
+  function linePath(arr){ let d="",up=true;
+    for(let i=0;i<n;i++){ const v=arr[i]; if(v==null){ up=true; continue; }
+      d+= (up?"M":"L")+x(i).toFixed(1)+" "+y(v).toFixed(1)+" "; up=false; }
+    return d; }
+
+  // draw layers
+  for(const L of spec.layers){ if(L.hidden) continue;
+    if(L.type==="area"){
+      const base=isLog? lo : (spec.baseline!=null?spec.baseline:lo);
+      let d="",up=true, lastI=-1;
+      for(let i=0;i<n;i++){ const v=L.values[i]; if(v==null){up=true;continue;}
+        d+=(up?"M":"L")+x(i).toFixed(1)+" "+y(v).toFixed(1)+" "; up=false; lastI=i; }
+      if(lastI>=0){ // close down to baseline
+        let firstI=0; while(L.values[firstI]==null && firstI<n) firstI++;
+        d+="L"+x(lastI).toFixed(1)+" "+y(base).toFixed(1)+" L"+x(firstI).toFixed(1)+" "+y(base).toFixed(1)+" Z";
+        svg.appendChild(sv("path",{d,fill:L.color,"fill-opacity":L.fill??0.10,stroke:"none"}));
+      }
+      svg.appendChild(sv("path",{d:linePath(L.values),fill:"none",stroke:L.color,"stroke-width":L.width||2,"stroke-linejoin":"round","stroke-linecap":"round"}));
+    } else if(L.type==="band"){
+      let d="",started=false;
+      for(let i=0;i<n;i++){ if(L.upper[i]==null){continue;} d+=(started?"L":"M")+x(i).toFixed(1)+" "+y(L.upper[i]).toFixed(1)+" "; started=true; }
+      for(let i=n-1;i>=0;i--){ if(L.lower[i]==null) continue; d+="L"+x(i).toFixed(1)+" "+y(L.lower[i]).toFixed(1)+" "; }
+      if(started){ d+="Z"; svg.appendChild(sv("path",{d,fill:L.color,"fill-opacity":0.08,stroke:"none"})); }
+    } else if(L.type==="columns"){
+      const base=y(spec.baseline!=null?spec.baseline:0);
+      const bw=Math.max(0.6, Math.min(24, plotW/n*0.72));
+      let dp="",dn="";
+      for(let i=0;i<n;i++){ const v=L.values[i]; if(v==null) continue; const xi=x(i), yv=y(v);
+        const top=Math.min(base,yv), bot=Math.max(base,yv), h=Math.max(0.6,bot-top);
+        const seg="M"+(xi-bw/2).toFixed(1)+" "+top.toFixed(1)+" h"+bw.toFixed(1)+" v"+h.toFixed(1)+" h"+(-bw).toFixed(1)+" Z ";
+        if(v>=0) dp+=seg; else dn+=seg; }
+      if(dp) svg.appendChild(sv("path",{d:dp,fill:L.posColor||L.color,stroke:"none"}));
+      if(dn) svg.appendChild(sv("path",{d:dn,fill:L.negColor||L.color,stroke:"none"}));
+    } else { // line
+      svg.appendChild(sv("path",{d:linePath(L.values),fill:"none",stroke:L.color,"stroke-width":L.width||2,"stroke-linejoin":"round","stroke-linecap":"round"}));
+    }
+  }
+  // end dot + label on primary layer
+  if(spec.endDot){ const L=spec.layers[spec.endDotLayer||0]; let i=n-1; while(i>0 && L.values[i]==null) i--;
+    if(L.values[i]!=null){ const cx=x(i),cy=y(L.values[i]);
+      svg.appendChild(sv("circle",{cx,cy,r:4,fill:L.color,stroke:cvar("--surface-1"),"stroke-width":2})); } }
+
+  // axis line
+  svg.appendChild(sv("line",{x1:m.l,x2:m.l,y1:m.t,y2:m.t+plotH,stroke:cvar("--baseline"),"stroke-width":1}));
+
+  // crosshair + hover
+  const cross=sv("line",{x1:0,x2:0,y1:m.t,y2:m.t+plotH,stroke:cvar("--muted"),"stroke-width":1,opacity:0});
+  svg.appendChild(cross);
+  const dot=sv("circle",{r:4,fill:spec.layers[0].color,stroke:cvar("--surface-1"),"stroke-width":2,opacity:0}); svg.appendChild(dot);
+  const tip=makeTip(tt);
+  const hit=sv("rect",{x:m.l,y:m.t,width:plotW,height:plotH,fill:"transparent"}); svg.appendChild(hit);
+  function move(ev){ const r=svg.getBoundingClientRect(); const px=ev.clientX-r.left;
+    let i=Math.round((px-m.l)/plotW*(n-1)); i=Math.max(0,Math.min(n-1,i));
+    const xx=x(i); cross.setAttribute("x1",xx); cross.setAttribute("x2",xx); cross.setAttribute("opacity",.9);
+    const pv=spec.layers[0].values[i];
+    if(pv!=null){ dot.setAttribute("cx",xx); dot.setAttribute("cy",y(pv)); dot.setAttribute("opacity",1);} else dot.setAttribute("opacity",0);
+    tip.show(xx, m.t+4, fmtDate(dates[i]), spec.tipRows(state.i0+i, i), W);
+  }
+  hit.addEventListener("pointermove",move);
+  hit.addEventListener("pointerleave",()=>{ cross.setAttribute("opacity",0); dot.setAttribute("opacity",0); tip.hide(); });
+}
+
+/* ================================================================= *
+ * Chart specs                                                        *
+ * ================================================================= */
+const C = {
+  s1:()=>cvar("--series-1"), s2:()=>cvar("--series-2"), s3:()=>cvar("--series-3"),
+  s4:()=>cvar("--series-4"), s8:()=>cvar("--series-8"), pos:()=>cvar("--pos"),
+  neg:()=>cvar("--neg"), muted:()=>cvar("--muted")
+};
+const MA = [
+  {key:"sma7",  name:"MA 7",   color:()=>C.s3()},
+  {key:"sma30", name:"MA 30",  color:()=>C.s2()},
+  {key:"sma50", name:"MA 50",  color:()=>C.s4()},
+  {key:"sma200",name:"MA 200", color:()=>C.s8()},
+];
+
+function priceLayers(){
+  const layers=[{type:"area", key:"close", name:"Close", color:C.s1(), values:sliceOf("close"), width:2, fill:0.09}];
+  if(state.overlays.bb){
+    layers.push({type:"band", upper:sliceOf("bb_up"), lower:sliceOf("bb_low"), color:C.s1()});
+  }
+  for(const ma of MA) if(state.overlays[ma.key])
+    layers.push({type:"line", key:ma.key, name:ma.name, color:ma.color(), values:sliceOf(ma.key), width:1.6});
+  if(state.overlays.trend)
+    layers.push({type:"line", key:"trend", name:"Log-trend", color:C.muted(), values:sliceOf("trend"), width:1.4});
+  return layers;
+}
+function renderPriceLegend(){
+  const items=[{c:C.s1(),l:"Close"}];
+  for(const ma of MA) if(state.overlays[ma.key]) items.push({c:ma.color(),l:ma.name});
+  if(state.overlays.bb) items.push({c:C.s1(),l:"Bollinger ±2σ",sq:true});
+  if(state.overlays.trend) items.push({c:C.muted(),l:"Log-trend (descriptive)"});
+  $("#price-legend").innerHTML=items.map(it=>`<span class="item"><span class="key ${it.sq?'sq':''}" style="background:${it.c};${it.sq?'opacity:.5':''}"></span>${it.l}</span>`).join("");
+}
+
+function renderPrice(){
+  renderPriceLegend();
+  const markers = D.events.map(e=>({i: D.dates.indexOf(e.date)-state.i0, label:"⟠"}))
+                          .filter(mk=>mk.i>=0 && mk.i<=(state.i1-state.i0));
+  renderTime("#c-price","#tt-price",{
+    height:360, scale:state.scale, layers:priceLayers(),
+    yFmt:v=>fmtUSDc(v), endDot:true, markers,
+    tipRows:(gi,li)=>{
+      const rows=[
+        {color:C.s1(),label:"Close",value:fmtUSD(D.close[gi])},
+        {label:"Open",value:fmtUSD(D.open[gi])},
+        {label:"High",value:fmtUSD(D.high[gi])},
+        {label:"Low",value:fmtUSD(D.low[gi])},
+        {label:"Day",value:spct(D.ret[gi],2)},
+      ];
+      for(const ma of MA) if(state.overlays[ma.key] && D[ma.key][gi]!=null) rows.push({color:ma.color(),label:ma.name,value:fmtUSD(D[ma.key][gi])});
+      return rows;
+    }
+  });
+  // volume subpanel (separate axis, shared x — never a dual-axis overlay)
+  renderTime("#c-volume","#tt-volume",{
+    height:120, scale:"lin", includeZero:true, baseline:0,
+    margin:{t:8,r:16,b:22,l:56},
+    layers:[{type:"columns", key:"volume", color:C.s1(), values:sliceOf("volume")}],
+    yFmt:v=>"$"+fmtCompact(v),
+    tipRows:(gi)=>[{color:C.s1(),label:"Volume",value:"$"+fmtCompact(D.volume[gi]),sq:true},
+                   {label:"Close",value:fmtUSD(D.close[gi])}]
+  });
+}
+function renderDrawdown(){
+  renderTime("#c-dd","#tt-dd",{
+    height:230, scale:"lin", baseline:0, yDomain:[null,0],
+    layers:[{type:"area", key:"dd", color:C.s8(), values:sliceOf("dd"), width:2, fill:0.12}],
+    yFmt:v=>pct(v,0),
+    tipRows:(gi)=>[{color:C.s8(),label:"Drawdown",value:pct(D.dd[gi],1)},{label:"Close",value:fmtUSD(D.close[gi])}]
+  });
+}
+function renderCum(){
+  renderTime("#c-cum","#tt-cum",{
+    height:230, scale:"log",
+    layers:[{type:"area", key:"cum", color:C.s3(), values:sliceOf("cum"), width:2, fill:0.10}],
+    yFmt:v=>"$"+fmtCompact(v), endDot:true,
+    tipRows:(gi)=>[{color:C.s3(),label:"Value of $1",value:"$"+D.cum[gi].toFixed(2)},{label:"Close",value:fmtUSD(D.close[gi])}]
+  });
+}
+function renderVol(){
+  renderTime("#c-vol","#tt-vol",{
+    height:250, scale:"lin", includeZero:true,
+    layers:[{type:"area", key:"vol30", color:C.s2(), values:sliceOf("vol30"), width:2, fill:0.10}],
+    yFmt:v=>pct(v,0),
+    tipRows:(gi)=>[{color:C.s2(),label:"30d ann. vol",value:pct(D.vol30[gi],1)},{label:"Close",value:fmtUSD(D.close[gi])}]
+  });
+}
+function renderRSI(){
+  renderTime("#c-rsi","#tt-rsi",{
+    height:250, scale:"lin", yDomain:[0,100],
+    guides:[{y:70,label:"70 overbought"},{y:30,label:"30 oversold"}],
+    layers:[{type:"line", key:"rsi14", color:C.s1(), values:sliceOf("rsi14"), width:2}],
+    yFmt:v=>v.toFixed(0),
+    tipRows:(gi)=>[{color:C.s1(),label:"RSI(14)",value:D.rsi14[gi]==null?"–":D.rsi14[gi].toFixed(1)}]
+  });
+}
+function renderMACD(){
+  $("#macd-legend").innerHTML=[
+    {c:C.s1(),l:"MACD"},{c:C.s2(),l:"Signal"},{c:C.muted(),l:"Histogram",sq:true}
+  ].map(it=>`<span class="item"><span class="key ${it.sq?'sq':''}" style="background:${it.c}"></span>${it.l}</span>`).join("");
+  renderTime("#c-macd","#tt-macd",{
+    height:250, scale:"lin", includeZero:true, baseline:0,
+    layers:[
+      {type:"columns", key:"macd_hist", posColor:C.s1(), negColor:C.s8(), values:sliceOf("macd_hist")},
+      {type:"line", key:"macd", color:C.s1(), values:sliceOf("macd"), width:2},
+      {type:"line", key:"macd_signal", color:C.s2(), values:sliceOf("macd_signal"), width:1.8},
+    ],
+    yFmt:v=>v.toFixed(0),
+    tipRows:(gi)=>[
+      {color:C.s1(),label:"MACD",value:D.macd[gi]==null?"–":D.macd[gi].toFixed(1)},
+      {color:C.s2(),label:"Signal",value:D.macd_signal[gi]==null?"–":D.macd_signal[gi].toFixed(1)},
+      {color:C.muted(),label:"Histogram",value:D.macd_hist[gi]==null?"–":D.macd_hist[gi].toFixed(1),sq:true},
+    ]
+  });
+}
+
+/* ---- annual returns (categorical bar, diverging by sign) ---- */
+function annualInWindow(){
+  const close=sliceOf("close"), dates=windowDates(), n=close.length;
+  const byYear={};
+  for(let k=0;k<n;k++){ const y=parseD(dates[k]).getFullYear(); (byYear[y]=byYear[y]||[]).push(close[k]); }
+  const years=Object.keys(byYear).map(Number).sort((a,b)=>a-b);
+  const out=[]; let prevLast=null;
+  for(const y of years){ const arr=byYear[y]; const last=arr[arr.length-1];
+    const base = prevLast==null? arr[0] : prevLast;
+    out.push({year:y, ret:(last/base-1)*100}); prevLast=last; }
+  return out;
+}
+function renderAnnual(){
+  const svg=$("#c-annual"), wrap=svg.parentElement, tt=$("#tt-annual");
+  const data=annualInWindow();
+  const W=wrap.clientWidth||500, H=300, m={t:16,r:14,b:26,l:46};
+  svg.setAttribute("width",W); svg.setAttribute("height",H); svg.setAttribute("viewBox",`0 0 ${W} ${H}`);
+  while(svg.firstChild) svg.removeChild(svg.firstChild);
+  const plotW=W-m.l-m.r, plotH=H-m.t-m.b;
+  let lo=0,hi=0; for(const d of data){ lo=Math.min(lo,d.ret); hi=Math.max(hi,d.ret); }
+  const padHi=hi*0.12||1, padLo=lo*0.12; hi+=padHi; lo+=padLo;
+  const y=v=>m.t+(1-(v-lo)/(hi-lo))*plotH;
+  const ticks=niceTicks(lo,hi,5);
+  for(const tk of ticks){ const yy=y(tk); if(yy<m.t-1||yy>m.t+plotH+1)continue;
+    svg.appendChild(sv("line",{x1:m.l,x2:m.l+plotW,y1:yy,y2:yy,stroke:cvar("--grid"),"stroke-width":1}));
+    const t=sv("text",{x:m.l-8,y:yy+3,"text-anchor":"end"}); t.textContent=Math.round(tk)+"%"; t.style.fontVariantNumeric="tabular-nums"; svg.appendChild(t); }
+  const y0=y(0); svg.appendChild(sv("line",{x1:m.l,x2:m.l+plotW,y1:y0,y2:y0,stroke:cvar("--baseline"),"stroke-width":1}));
+  const band=plotW/data.length, bw=Math.min(38,band*0.66);
+  const tip=makeTip(tt);
+  data.forEach((d,idx)=>{ const cx=m.l+band*(idx+0.5); const yv=y(d.ret);
+    const top=Math.min(y0,yv), h=Math.max(1,Math.abs(yv-y0)); const col=d.ret>=0?C.pos():C.neg();
+    const rc=Math.min(4,bw/2);
+    const rect=sv("rect",{x:cx-bw/2,y:top,width:bw,height:h,fill:col,rx:rc,ry:rc});
+    // square off the baseline edge visually is minor at this size; keep simple rounded
+    svg.appendChild(rect);
+    // value label on cap
+    const lbl=sv("text",{x:cx,y: d.ret>=0? yv-5 : yv+12,"text-anchor":"middle"}); lbl.textContent=(d.ret>=0?"+":"")+Math.round(d.ret)+"%"; lbl.style.fill=cvar("--text-secondary"); lbl.style.fontSize="10.5px"; svg.appendChild(lbl);
+    const xl=sv("text",{x:cx,y:H-8,"text-anchor":"middle"}); xl.textContent="'"+String(d.year).slice(2); svg.appendChild(xl);
+    const hit=sv("rect",{x:m.l+band*idx,y:m.t,width:band,height:plotH,fill:"transparent"});
+    hit.addEventListener("pointermove",()=>{ rect.setAttribute("opacity",.82);
+      tip.show(cx,m.t+2,String(d.year),[{color:col,label:"Return",value:spct(d.ret,1),sq:true}],W); });
+    hit.addEventListener("pointerleave",()=>{ rect.setAttribute("opacity",1); tip.hide(); });
+    svg.appendChild(hit);
+  });
+}
+
+/* ---- returns histogram + normal overlay ---- */
+function renderHist(){
+  const svg=$("#c-hist"), wrap=svg.parentElement, tt=$("#tt-hist");
+  const ret=[]; const close=sliceOf("close"); for(let k=1;k<close.length;k++) ret.push((close[k]/close[k-1]-1)*100);
+  const LO=-30,HI=30,BINS=60,BW=(HI-LO)/BINS;
+  const counts=new Array(BINS).fill(0); let mu=0; for(const r of ret) mu+=r; mu/=ret.length;
+  let sd=0; for(const r of ret) sd+=(r-mu)*(r-mu); sd=Math.sqrt(sd/(ret.length-1));
+  for(const r of ret){ let b=Math.floor((Math.min(HI-1e-9,Math.max(LO,r))-LO)/BW); b=Math.max(0,Math.min(BINS-1,b)); counts[b]++; }
+  const centers=[]; for(let i=0;i<BINS;i++) centers.push(LO+BW*(i+0.5));
+  const normal=centers.map(c=>(1/(sd*Math.sqrt(2*Math.PI)))*Math.exp(-0.5*((c-mu)/sd)**2)*ret.length*BW);
+  $("#hist-legend").innerHTML=[{c:C.s1(),l:"Actual (days)",sq:true},{c:C.s2(),l:"Normal curve"}]
+    .map(it=>`<span class="item"><span class="key ${it.sq?'sq':''}" style="background:${it.c}"></span>${it.l}</span>`).join("");
+  const W=wrap.clientWidth||500,H=300,m={t:14,r:14,b:26,l:44};
+  svg.setAttribute("width",W); svg.setAttribute("height",H); svg.setAttribute("viewBox",`0 0 ${W} ${H}`);
+  while(svg.firstChild) svg.removeChild(svg.firstChild);
+  const plotW=W-m.l-m.r, plotH=H-m.t-m.b;
+  const hi=Math.max(Math.max(...counts),Math.max(...normal))*1.08;
+  const x=v=>m.l+(v-LO)/(HI-LO)*plotW; const y=v=>m.t+(1-v/hi)*plotH;
+  for(const tk of niceTicks(0,hi,5)){ const yy=y(tk); if(yy<m.t-1)continue;
+    svg.appendChild(sv("line",{x1:m.l,x2:m.l+plotW,y1:yy,y2:yy,stroke:cvar("--grid"),"stroke-width":1}));
+    const t=sv("text",{x:m.l-8,y:yy+3,"text-anchor":"end"}); t.textContent=fmtInt(tk); svg.appendChild(t); }
+  for(const gv of [-20,-10,0,10,20]){ const t=sv("text",{x:x(gv),y:H-8,"text-anchor":"middle"}); t.textContent=(gv>0?"+":"")+gv+"%"; svg.appendChild(t); }
+  // bars
+  const bw=Math.max(1,plotW/BINS-2), tip=makeTip(tt);
+  for(let i=0;i<BINS;i++){ if(counts[i]===0) continue; const cx=x(centers[i]); const yy=y(counts[i]);
+    const rc=Math.min(2,bw/2);
+    const rect=sv("rect",{x:cx-bw/2,y:yy,width:bw,height:m.t+plotH-yy,fill:C.s1(),rx:rc,ry:rc});
+    svg.appendChild(rect);
+    const hit=sv("rect",{x:cx-plotW/BINS/2,y:m.t,width:plotW/BINS,height:plotH,fill:"transparent"});
+    hit.addEventListener("pointermove",()=>{ rect.setAttribute("opacity",.7);
+      tip.show(cx,m.t+2,`${centers[i].toFixed(0)}% ± ${(BW/2).toFixed(1)}`,[{color:C.s1(),label:"Days",value:fmtInt(counts[i]),sq:true}],W);});
+    hit.addEventListener("pointerleave",()=>{ rect.setAttribute("opacity",1); tip.hide(); });
+    svg.appendChild(hit);
+  }
+  // normal overlay line
+  let d=""; centers.forEach((c,i)=>{ d+=(i?"L":"M")+x(c).toFixed(1)+" "+y(normal[i]).toFixed(1)+" "; });
+  svg.appendChild(sv("path",{d,fill:"none",stroke:C.s2(),"stroke-width":2,"stroke-linejoin":"round"}));
+  svg.appendChild(sv("line",{x1:m.l,x2:m.l,y1:m.t,y2:m.t+plotH,stroke:cvar("--baseline"),"stroke-width":1}));
+}
+
+/* ---- monthly seasonality heatmap (diverging) ---- */
+function divColor(v,maxAbs){ // blue(+) .. gray(0) .. red(-)
+  if(v==null) return cvar("--mid");
+  const t=Math.max(-1,Math.min(1, v/maxAbs));
+  const mid=hexRGB(cvar("--mid"));
+  const end=hexRGB(t>=0? cvar("--pos"): cvar("--neg"));
+  const a=Math.abs(t);
+  return `rgb(${Math.round(mid[0]+(end[0]-mid[0])*a)},${Math.round(mid[1]+(end[1]-mid[1])*a)},${Math.round(mid[2]+(end[2]-mid[2])*a)})`;
+}
+function hexRGB(h){ h=h.replace('#',''); if(h.length===3) h=h.split('').map(c=>c+c).join(''); const n=parseInt(h,16); return [(n>>16)&255,(n>>8)&255,n&255]; }
+function relLum(rgb){ const a=rgb.map(v=>{v/=255; return v<=0.03928? v/12.92 : Math.pow((v+0.055)/1.055,2.4);}); return 0.2126*a[0]+0.7152*a[1]+0.0722*a[2]; }
+function renderHeat(){
+  const svg=$("#c-heat"), wrap=svg.parentElement, tt=$("#tt-heat");
+  // build year x month from window
+  const close=sliceOf("close"), dates=windowDates();
+  const monthLast={}; for(let k=0;k<close.length;k++){ const dt=parseD(dates[k]); const key=dt.getFullYear()+"-"+dt.getMonth(); monthLast[key]={c:close[k],y:dt.getFullYear(),mo:dt.getMonth()}; }
+  const keys=Object.keys(monthLast).sort((a,b)=>{const[ay,am]=a.split('-').map(Number),[by,bm]=b.split('-').map(Number); return ay-by||am-bm;});
+  const cell={}; let prev=null; const years=new Set();
+  for(const k of keys){ const o=monthLast[k]; years.add(o.y); const r= prev==null? null : (o.c/prev-1)*100; cell[o.y+"-"+o.mo]=r; prev=o.c; }
+  // seed first month from its intramonth move
+  if(keys.length){ const f=monthLast[keys[0]]; cell[f.y+"-"+f.mo]=(f.c/close[0]-1)*100; }
+  const yrs=[...years].sort((a,b)=>a-b);
+  let maxAbs=0; for(const k in cell) if(cell[k]!=null) maxAbs=Math.max(maxAbs,Math.abs(cell[k])); maxAbs=maxAbs||1;
+  const W=wrap.clientWidth||600, m={t:18,r:10,b:8,l:46};
+  const cols=12, rowH=24, cw=(W-m.l-m.r)/cols, H=m.t+yrs.length*rowH+m.b;
+  svg.setAttribute("width",W); svg.setAttribute("height",H); svg.setAttribute("viewBox",`0 0 ${W} ${H}`);
+  while(svg.firstChild) svg.removeChild(svg.firstChild);
+  for(let c=0;c<12;c++){ const t=sv("text",{x:m.l+cw*(c+0.5),y:12,"text-anchor":"middle"}); t.textContent=MONTHS[c][0]; svg.appendChild(t); }
+  const tip=makeTip(tt);
+  yrs.forEach((yr,r)=>{ const yy=m.t+r*rowH;
+    const yl=sv("text",{x:m.l-8,y:yy+rowH/2+3,"text-anchor":"end"}); yl.textContent=yr; yl.style.fontVariantNumeric="tabular-nums"; svg.appendChild(yl);
+    for(let c=0;c<12;c++){ const v=cell[yr+"-"+c]; const xx=m.l+c*cw;
+      const fill=divColor(v,maxAbs);
+      const rect=sv("rect",{x:xx+1,y:yy+1,width:cw-2,height:rowH-2,rx:3,ry:3,fill: v==null?cvar("--page"):fill});
+      svg.appendChild(rect);
+      if(v!=null){ const lum=relLum(hexRGB(fill.startsWith('rgb')?rgbToHex(fill):fill));
+        const t=sv("text",{x:xx+cw/2,y:yy+rowH/2+3.5,"text-anchor":"middle"}); t.textContent=Math.round(v); t.style.fontSize="9.5px"; t.style.fill= lum<0.5? "#fff":"#0b0b0b"; svg.appendChild(t);
+        const hit=sv("rect",{x:xx,y:yy,width:cw,height:rowH,fill:"transparent"});
+        hit.addEventListener("pointermove",()=>{ rect.setAttribute("stroke",cvar("--text-primary")); rect.setAttribute("stroke-width",1.5);
+          tip.show(xx+cw/2,yy-4,MONTHS[c]+" "+yr,[{color:fill,label:"Return",value:spct(v,1),sq:true}],W);});
+        hit.addEventListener("pointerleave",()=>{ rect.removeAttribute("stroke"); tip.hide(); });
+        svg.appendChild(hit);
+      }
+    }
+  });
+  // scale legend
+  $("#heat-scale").innerHTML=`<div class="legend" style="margin:0"><span class="item"><span class="key sq" style="background:${C.neg()}"></span>−${Math.round(maxAbs)}%</span><span class="item"><span class="key sq" style="background:${cvar('--mid')}"></span>0</span><span class="item"><span class="key sq" style="background:${C.pos()}"></span>+${Math.round(maxAbs)}%</span></div>`;
+}
+function rgbToHex(rgb){ const m=rgb.match(/\d+/g); return "#"+m.slice(0,3).map(x=>(+x).toString(16).padStart(2,'0')).join(''); }
+
+/* ---- data table ---- */
+function renderTable(){
+  const cols=[["dates","Date",s=>s],["close","Close",fmtUSD],["open","Open",fmtUSD],["high","High",fmtUSD],
+    ["low","Low",fmtUSD],["volume","Volume",v=>"$"+fmtCompact(v)],["ret","Day %",v=>spct(v,2)],
+    ["rsi14","RSI",v=>v==null?"–":v.toFixed(0)],["vol30","Vol %",v=>pct(v,0)],["dd","Drawdown",v=>pct(v,0)]];
+  $("#data-table thead").innerHTML="<tr>"+cols.map(c=>`<th>${c[1]}</th>`).join("")+"</tr>";
+  const a=state.i0,b=state.i1; const rows=[];
+  for(let i=b;i>=a;i--){ rows.push("<tr>"+cols.map(c=>`<td>${c[2](D[c[0]][i])}</td>`).join("")+"</tr>"); }
+  $("#data-table tbody").innerHTML=rows.join("");
+  $("#tbl-count").textContent=`${(b-a+1).toLocaleString()} rows · ${fmtDate(D.dates[a])} → ${fmtDate(D.dates[b])}`;
+}
+function downloadCSV(){
+  const cols=["dates","open","high","low","close","volume","ret","sma7","sma30","sma50","sma200","rsi14","macd","macd_signal","vol30","dd","cum"];
+  const head=["Date","Open","High","Low","Close","Volume","Return_pct","SMA7","SMA30","SMA50","SMA200","RSI14","MACD","MACD_signal","Volatility30_pct","Drawdown_pct","GrowthOf1"];
+  let out=head.join(",")+"\n";
+  for(let i=0;i<N;i++) out+=cols.map(c=>{const v=D[c][i]; return v==null?"":v;}).join(",")+"\n";
+  const blob=new Blob([out],{type:"text/csv"}); const url=URL.createObjectURL(blob);
+  const a=document.createElement("a"); a.href=url; a.download="bitcoin_features.csv"; a.click(); URL.revokeObjectURL(url);
+}
+
+/* ================================================================= *
+ * Render orchestration                                               *
+ * ================================================================= */
+let raf=null;
+function renderAll(){
+  renderKPIs();
+  if(state.tab==="overview"){ renderPrice(); renderDrawdown(); renderCum(); }
+  else if(state.tab==="returns"){ renderAnnual(); renderHist(); renderHeat(); }
+  else if(state.tab==="momentum"){ renderVol(); renderRSI(); renderMACD(); }
+  else if(state.tab==="data"){ renderTable(); }
+}
+function scheduleRender(){ if(raf) cancelAnimationFrame(raf); raf=requestAnimationFrame(renderAll); }
+
+/* ---- controls wiring ---- */
+function buildRangeSeg(){
+  const seg=$("#range-seg");
+  seg.innerHTML=PRESETS.map((p,i)=>`<button data-days='${p[1]}' aria-pressed="${p[1]===null}">${p[0]}</button>`).join("");
+  seg.addEventListener("click",e=>{ const b=e.target.closest("button"); if(!b)return;
+    $$("#range-seg button").forEach(x=>x.setAttribute("aria-pressed","false")); b.setAttribute("aria-pressed","true");
+    const raw=b.getAttribute("data-days"); applyPreset(raw==="null"?null:raw==="ytd"?"ytd":+raw);
+  });
+}
+function buildOverlayChips(){
+  const defs=[["sma7","MA 7",C.s3],["sma30","MA 30",C.s2],["sma50","MA 50",C.s4],["sma200","MA 200",C.s8],
+    ["bb","Bollinger",C.s1],["trend","Log-trend",C.muted]];
+  $("#overlay-chips").innerHTML=`<span class="ctl-label">Overlays</span>`+defs.map(d=>
+    `<button class="chip line" data-ov="${d[0]}" aria-pressed="${state.overlays[d[0]]}"><span class="sw" style="background:${d[2]()}"></span>${d[1]}</button>`).join("");
+  $("#overlay-chips").addEventListener("click",e=>{ const b=e.target.closest(".chip"); if(!b)return;
+    const k=b.getAttribute("data-ov"); state.overlays[k]=!state.overlays[k]; b.setAttribute("aria-pressed",state.overlays[k]);
+    renderPrice();
+  });
+}
+$("#scale-seg").addEventListener("click",e=>{ const b=e.target.closest("button"); if(!b)return;
+  $$("#scale-seg button").forEach(x=>x.setAttribute("aria-pressed","false")); b.setAttribute("aria-pressed","true");
+  state.scale=b.getAttribute("data-scale")==="log"?"log":"lin"; renderPrice(); renderCum();
+});
+$$("nav.tabs button").forEach(btn=>btn.addEventListener("click",()=>{
+  $$("nav.tabs button").forEach(x=>x.setAttribute("aria-selected","false")); btn.setAttribute("aria-selected","true");
+  state.tab=btn.getAttribute("data-tab");
+  $$(".tabpanel").forEach(p=>p.classList.toggle("hidden",p.getAttribute("data-panel")!==state.tab));
+  $("#price-only-scale").style.visibility = (state.tab==="overview")?"visible":"hidden";
+  renderAll();
+}));
+$("#dl-csv").addEventListener("click",downloadCSV);
+
+/* ---- theme ---- */
+function setTheme(t){ document.documentElement.setAttribute("data-theme",t);
+  try{localStorage.setItem("btc-theme",t);}catch(e){}
+  const dark=t==="dark"; $("#theme-ico").textContent=dark?"☀️":"🌙"; $("#theme-txt").textContent=dark?"Light":"Dark";
+  buildOverlayChips(); renderAll();
+}
+$("#theme-btn").addEventListener("click",()=>{ const cur=document.documentElement.getAttribute("data-theme")
+  || (matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"); setTheme(cur==="dark"?"light":"dark"); });
+
+/* ---- footer ---- */
+$("#footer").innerHTML = `<b style="color:var(--text-secondary)">Method:</b> log-return volatility ×√365 · Sharpe/Sortino rf=0 · RSI(14) Wilder · MACD(12,26,9) · Bollinger(20,2σ). `+
+  `The log-trend line is a descriptive OLS fit of log₁₀(price) on time — <b style="color:var(--text-secondary)">not a forecast</b>. `+
+  `Data quality: ${D.meta.quality.join("; ")}. Charts recompute against the selected range. Source file: <code>${D.meta.generated_from}</code>. `+
+  `Built as a self-contained, offline dashboard — no server or network required.`;
+
+/* ---- init ---- */
+(function init(){
+  try{ const saved=localStorage.getItem("btc-theme"); if(saved) document.documentElement.setAttribute("data-theme",saved);
+    const dark=saved==="dark"||(!saved&&matchMedia("(prefers-color-scheme: dark)").matches);
+    $("#theme-ico").textContent=dark?"☀️":"🌙"; $("#theme-txt").textContent=dark?"Light":"Dark";
+  }catch(e){}
+  renderHero(); buildRangeSeg(); buildOverlayChips(); renderAll();
+  let rt=null; new ResizeObserver(()=>{ if(rt)cancelAnimationFrame(rt); rt=requestAnimationFrame(renderAll); }).observe($(".app"));
+})();
+})();
+</script>
+</body>
+</html>
